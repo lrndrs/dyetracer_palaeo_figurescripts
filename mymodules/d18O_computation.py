@@ -366,3 +366,64 @@ def build_d18O_results(
                 results_d18O[state][exp] = outfile
 
     return results_d18O
+
+# =============================================================================
+# Source-to-sink steps 1-2: regional melt volume, surface volume, local d18O
+# (from DyeQuant_d18O_neu_sourcetosink.ipynb; used by
+#  scripts/precompute_regional_d18O.py to rebuild regionalmeltdischarge_withd18O.pkl)
+# =============================================================================
+SV_TO_M3_PER_YR = 1e6 * 365 * 24 * 3600      # 1 Sv = 1e6 m^3/s; 3.1536e7 s/yr
+D18O_MELT = {"max": -30.0, "mean": -35.0, "min": -40.0}   # permil, GLAC-1D ice
+SCENARIO_COLS = ["17.8ka", "18.2 ka", "19.4 ka", "20.7 ka"]  # keys used in the pkl
+REGION_VARS = ["Med", "Bri", "Fen", "EurArc", "AmeArc", "GIS", "NLau", "SLau", "GulofMex"]  # dye00..dye08
+
+
+def surface_volume_grid(lon, lat, d_top=0.0, d_bottom=10.0):
+    """Volume [m^3] of the top ocean layer (default 0-10 m = HadCM3 level 1) of each grid cell.
+
+    Spherical-shell segment (Kelly & Savric 2020), identical to
+    ``mymodules.myfunc.cell_volume`` but vectorised. Cell edges from
+    ``grid_utils.create_coordinate_edges``.
+    """
+    from mymodules.grid_utils import create_coordinate_edges
+    r = 6371000.0
+    lon_b = np.deg2rad(np.asarray(create_coordinate_edges(np.asarray(lon, float))))
+    lat_b = np.deg2rad(np.asarray(create_coordinate_edges(np.asarray(lat, float))))
+    dlon = np.abs(np.diff(lon_b))                       # (nlon,)
+    dsin = np.abs(np.diff(np.sin(lat_b)))               # (nlat,)
+    shell = abs((r - d_bottom) ** 3 - (r - d_top) ** 3) / 3.0
+    vol = shell * dsin[:, None] * dlon[None, :]
+    return xr.DataArray(vol, coords={"latitude": lat, "longitude": lon},
+                        dims=("latitude", "longitude"), name="surface_volume",
+                        attrs={"units": "m^3", "layer": f"{d_top}-{d_bottom} m"})
+
+
+def region_surface_volumes(ds_regions, surface_volume, region_vars=REGION_VARS):
+    """Sum of the surface-layer volume over each (binary) dye source-region mask [m^3]."""
+    out = []
+    for v in region_vars:
+        m = ds_regions[v]
+        m = m.isel({d: 0 for d in ("t", "depth") if d in m.dims})
+        out.append(float((surface_volume * m).sum()))
+    return np.array(out)
+
+
+def mixing_d18O(V_melt, V_region, d18O_melt, d18O_ocean=0.0):
+    """Local d18O anomaly [permil] after mixing one year of melt into the region's surface volume."""
+    return (V_region * d18O_ocean + V_melt * d18O_melt) / (V_region + V_melt)
+
+
+def regional_d18O_table(gdf, V_region, scenarios=SCENARIO_COLS, d18O_melt=D18O_MELT):
+    """Add surface volume, melt volume and local d18O columns (same names as the shipped pkl)."""
+    t = gdf.copy()
+    t["surface volume (m^3)"] = V_region
+    for sce in scenarios:
+        V_melt = t[f"Region Melt {sce} (Sv)"] * SV_TO_M3_PER_YR
+        for k in ("max", "min", "mean"):
+            dm = d18O_melt[k]
+            t[f"{k} ({dm}) region d18O anomaly {sce}"] = mixing_d18O(V_melt, t["surface volume (m^3)"], dm)
+        t[f"error region d18O anomaly {sce}"] = (
+            t[f"max ({d18O_melt['max']}) region d18O anomaly {sce}"]
+            - t[f"min ({d18O_melt['min']}) region d18O anomaly {sce}"]) / 2
+        t[f"Region melt volume {sce}"] = V_melt
+    return t

@@ -23,6 +23,7 @@ SI figure.
 ```
 dyetracer_palaeo_figurescripts/
 ├── scripts/                     # one runnable .py per figure
+│   ├── precompute_regional_d18O.py  # source-to-sink steps 1-2: regional melt -> local d18O table
 │   ├── precompute_proxymag.py       # (run first for Fig. 7) caches proxy-site contributions
 │   ├── fig1_maps_amocmode.py        # Fig. 1  AMOC modes + discharge variants
 │   ├── fig2_dye_regions.py          # Fig. 2  dye source regions
@@ -103,6 +104,10 @@ export CARTOPY_DATA_DIR=/path/to/cartopy_cache
 From the repo root, with the `dyetracer` environment active:
 
 ```bash
+# Optional: rebuild the per-region melt / d18O table (shipped as
+# regionalmeltdischarge_withd18O.pkl) from the region masks; checks it against the pkl:
+python scripts/precompute_regional_d18O.py
+
 # Figure 7 needs its cache built first:
 python scripts/precompute_proxymag.py
 
@@ -130,6 +135,7 @@ root, reads from `data/`, and writes its figure(s) to `figures/`. Outputs:
 
 | Script | Main outputs (in `figures/`) |
 |---|---|
+| `precompute_regional_d18O.py` | `regional_d18O_table.csv` (surface volume, melt volume, local d18O per region and scenario; `--write-pkl` regenerates the pkl) |
 | `fig1_maps_amocmode.py` | `Fig1_Rev_AMOCmodes.pdf`, `Fig1_Rev_VarianteDischarge.pdf` |
 | `fig2_dye_regions.py` | `Fig2_Rev_DyeRegions.pdf`, `Fig2_Rev_Supp_Discharge.pdf` |
 | `fig3_dye_propagation.py` | `Fig3_DyePropagation.pdf`, `SFig3_DyePropagation_MedSea.pdf` (supplementary: EIS_MedSea / dye00, excluded from main Fig. 3) |
