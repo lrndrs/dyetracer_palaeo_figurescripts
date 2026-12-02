@@ -135,7 +135,7 @@ root, reads from `data/`, and writes its figure(s) to `figures/`. Outputs:
 
 | Script | Main outputs (in `figures/`) |
 |---|---|
-| `precompute_regional_d18O.py` | `regional_d18O_table.csv` (surface volume, melt volume, local d18O per region and scenario; `--write-pkl` regenerates the pkl) |
+| `precompute_regional_d18O.py` | `regional_d18O_table.csv` (as published) and `regional_d18O_table_nowaterfix.csv` (background HadCM3 waterfix subtracted from the regional forcing), `regional_d18O_waterfix_*.csv` (regions, proxy-site effect); writes `data/intermediates/regionalmeltdischarge_withd18O_nowaterfix.pkl`; `--write-pkl` regenerates the published pkl |
 | `fig1_maps_amocmode.py` | `Fig1_Rev_AMOCmodes.pdf`, `Fig1_Rev_VarianteDischarge.pdf` |
 | `fig2_dye_regions.py` | `Fig2_Rev_DyeRegions.pdf`, `Fig2_Rev_Supp_Discharge.pdf` |
 | `fig3_dye_propagation.py` | `Fig3_DyePropagation.pdf`, `SFig3_DyePropagation_MedSea.pdf` (supplementary: EIS_MedSea / dye00, excluded from main Fig. 3) |

@@ -427,3 +427,30 @@ def regional_d18O_table(gdf, V_region, scenarios=SCENARIO_COLS, d18O_melt=D18O_M
             - t[f"min ({d18O_melt['min']}) region d18O anomaly {sce}"]) / 2
         t[f"Region melt volume {sce}"] = V_melt
     return t
+
+
+def region_flux_sv(field, gdf, lon, lat):
+    """Sum a freshwater-flux field [kg m^-2 s^-1] inside each region polygon -> [Sv].
+
+    As in CreateDyemaps_v2_RegionDischarge.ipynb: polygons -> grid mask with
+    ``regionmask.mask_geopandas(..., wrap_lon=180)``, flux x full cell area
+    (``myfunc.surface_matrix``), / 1e9 (kg/s -> m^3/s with 1000 kg/m^3 -> Sv).
+    """
+    import regionmask
+    from mymodules.myfunc import surface_matrix
+    mask = regionmask.mask_geopandas(gdf, lon, lat, wrap_lon=180).values
+    flux = np.nan_to_num(np.asarray(field, float)) * surface_matrix(lon, lat)
+    return np.array([flux[mask == i].sum() / 1e9 for i in range(len(gdf))])
+
+
+def subtract_background(gdf, background_sv, scenarios=SCENARIO_COLS):
+    """Meltwater-only regional flux: scenario forcing minus the background waterfix (clipped at 0)."""
+    t = gdf.copy()
+    t["Region Waterfix (Sv)"] = background_sv
+    for sce in scenarios:
+        col = f"Region Melt {sce} (Sv)"
+        net = t[col] - background_sv
+        if (net < 0).any():
+            print(f"  warning: {sce}: negative melt after subtraction in {list(t.loc[net < 0, 'Name'])}, set to 0")
+        t[col] = net.clip(lower=0)
+    return t
