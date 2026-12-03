@@ -77,12 +77,13 @@ gdf_lgm = gpd.read_file(shapefile_path)
 
 
 
+from myconfig.D18O_VARIANT import REGION_TABLE, D18O_DIR, PROXYMAG, VARIANT
 # --- cell 3 ---
 # Dye and d18O information
 from myconfig.DYES import DYE_TABLE
 DYE_TO_REGION = dict(zip(DYE_TABLE["dye"], DYE_TABLE["region"]))
 
-gdg = pd.read_pickle("data/intermediates/regionalmeltdischarge_withd18O.pkl")
+gdg = pd.read_pickle(REGION_TABLE)
 
 gdg['Newnames'] = DYE_TABLE["region"]
 
@@ -107,7 +108,7 @@ from mymodules.d18O_computation import build_d18O_lookup
 from myconfig.DYES import DYE_TABLE
 DYE_TO_REGION = dict(zip(DYE_TABLE["dye"], DYE_TABLE["region"]))
 
-gdg = pd.read_pickle("data/intermediates/regionalmeltdischarge_withd18O.pkl")
+gdg = pd.read_pickle(REGION_TABLE)
 
 gdg['Newnames'] = DYE_TABLE["region"]
 

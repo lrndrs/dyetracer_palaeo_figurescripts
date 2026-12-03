@@ -53,7 +53,8 @@ colores = {'0':'tab:blue', '1':'tab:orange', '2':'tab:green', '3':'tab:red', '4'
 from myconfig.DYES import DYE_TABLE
 DYE_TO_REGION = dict(zip(DYE_TABLE["dye"], DYE_TABLE["region"]))
 
-gdg = pd.read_pickle("data/intermediates/regionalmeltdischarge_withd18O.pkl")
+from myconfig.D18O_VARIANT import REGION_TABLE, D18O_DIR, PROXYMAG, VARIANT
+gdg = pd.read_pickle(REGION_TABLE)
 
 gdg['Newnames'] = DYE_TABLE["region"]
 
@@ -297,7 +298,7 @@ plt.show()
 from myconfig.DYES import DYE_TABLE
 DYE_TO_REGION = dict(zip(DYE_TABLE["dye"], DYE_TABLE["region"]))
 
-gdg = pd.read_pickle("data/intermediates/regionalmeltdischarge_withd18O.pkl")
+gdg = pd.read_pickle(REGION_TABLE)
 
 gdg['Newnames'] = DYE_TABLE["region"]
 
@@ -336,7 +337,7 @@ dyen = list(ds_dyeregion.data_vars)
 # =====================================================================
 import pickle
 
-with open("data/intermediates/dyestuff_modelpaper/proxymag.pkl", "rb") as f:
+with open(PROXYMAG, "rb") as f:
     proxymag = pickle.load(f)
 
 dyes = DYE_TABLE["dye"].tolist()

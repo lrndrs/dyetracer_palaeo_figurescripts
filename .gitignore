@@ -16,3 +16,4 @@ figures/
 # Ignore the data payload but keep the folder's README tracked.
 data/*
 !data/README.md
+figures_published_waterfix/

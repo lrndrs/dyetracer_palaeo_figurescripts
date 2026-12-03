@@ -56,8 +56,9 @@ from myconfig.EXPERIMENTS_prediction import EXPERIMENTS_prediction
 from mymodules import d18O_computation as mf
 from mymodules.dyefield_computation import run_pipeline
 
+from myconfig.D18O_VARIANT import REGION_TABLE, D18O_DIR, PROXYMAG, VARIANT
 INTERMED = "data/intermediates/dyestuff_modelpaper"
-OUT_PKL = os.path.join(INTERMED, "proxymag.pkl")
+OUT_PKL = PROXYMAG
 
 MODES = ["cold", "zonal"]
 UPTAKE_MODES = {"zonal": "xqeie", "cold": "xqeic"}
@@ -69,7 +70,7 @@ PRED_SCENARIOS = ["18.2k", "20.7k"]     # predicted (mean_dye fields)
 # d18O per-region lookup (scenario -> {dye: d18O weight})
 # =============================================================================
 def build_lookup():
-    gdg = pd.read_pickle(os.path.join(INTERMED, "..", "regionalmeltdischarge_withd18O.pkl"))
+    gdg = pd.read_pickle(REGION_TABLE)
     gdg["Newnames"] = DYE_TABLE["region"]
     old_keys = ["17.8ka", "18.2 ka", "19.4 ka", "20.7 ka"]
     new_keys = ["17.8k", "18.2k", "19.4k", "20.7k"]

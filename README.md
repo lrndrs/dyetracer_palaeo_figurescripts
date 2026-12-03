@@ -108,6 +108,12 @@ From the repo root, with the `dyetracer` environment active:
 # regionalmeltdischarge_withd18O.pkl) from the region masks; checks it against the pkl:
 python scripts/precompute_regional_d18O.py
 
+# d18O variant (myconfig/D18O_VARIANT.py), set per shell:
+#   D18O_VARIANT=nowaterfix (default): regional melt without the HadCM3 waterfix,
+#       caches in data/intermediates/dyestuff_modelpaper/d18O_nowaterfix/, proxymag_nowaterfix.pkl
+#   D18O_VARIANT=published: the submitted version (waterfix included)
+# Use MPLBACKEND=Agg for unattended runs (fig7 calls plt.show()).
+
 # Figure 7 needs its cache built first:
 python scripts/precompute_proxymag.py
 
@@ -135,6 +141,7 @@ root, reads from `data/`, and writes its figure(s) to `figures/`. Outputs:
 
 | Script | Main outputs (in `figures/`) |
 |---|---|
+| `check_na_basin_mean.py` | prints North Atlantic box means of surface d18O, published vs nowaterfix (box of the abstract values still to confirm) |
 | `precompute_regional_d18O.py` | `regional_d18O_table.csv` (as published) and `regional_d18O_table_nowaterfix.csv` (background HadCM3 waterfix subtracted from the regional forcing), `regional_d18O_waterfix_*.csv` (regions, proxy-site effect); writes `data/intermediates/regionalmeltdischarge_withd18O_nowaterfix.pkl`; `--write-pkl` regenerates the published pkl |
 | `fig1_maps_amocmode.py` | `Fig1_Rev_AMOCmodes.pdf`, `Fig1_Rev_VarianteDischarge.pdf` |
 | `fig2_dye_regions.py` | `Fig2_Rev_DyeRegions.pdf`, `Fig2_Rev_Supp_Discharge.pdf` |

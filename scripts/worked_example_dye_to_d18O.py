@@ -42,6 +42,7 @@ from myconfig.EXPERIMENTS import EXPERIMENTS
 from myconfig.PROXYSITES import PROXYSITES
 from mymodules.dyefield_computation import run_pipeline
 
+from myconfig.D18O_VARIANT import REGION_TABLE, D18O_DIR, PROXYMAG, VARIANT
 SEC_PER_YEAR = 365 * 24 * 3600          # 3.1536e7 s (as in the regional table)
 D18O_MELT = {"mean": -35.0, "max": -30.0, "min": -40.0}
 SCEN_COL = {"17.8k": "17.8ka", "18.2k": "18.2 ka", "19.4k": "19.4 ka", "20.7k": "20.7 ka"}
@@ -64,7 +65,7 @@ def main():
     d = int(dye[-2:])
     region = dict(zip(DYE_TABLE["dye"], DYE_TABLE["region"]))[dye]
 
-    gdg = pd.read_pickle("data/intermediates/regionalmeltdischarge_withd18O.pkl")
+    gdg = pd.read_pickle(REGION_TABLE)
     row = gdg.iloc[d]
     sc = SCEN_COL[scen]
 
@@ -102,7 +103,7 @@ def main():
     area_2d = pp.cell_area_2d(results["cold"]["xpujf"].latitude, template)
     with open(os.path.join(pp.INTERMED, "land_uptakemasks.pkl"), "rb") as f:
         masks = pickle.load(f)
-    with open(os.path.join(pp.INTERMED, "proxymag.pkl"), "rb") as f:
+    with open(PROXYMAG, "rb") as f:
         proxymag = pickle.load(f)
 
     _, lookup = pp.build_lookup()

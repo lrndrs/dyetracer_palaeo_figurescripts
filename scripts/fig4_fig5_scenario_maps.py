@@ -77,7 +77,8 @@ results = run_pipeline(
 from myconfig.DYES import DYE_TABLE
 DYE_TO_REGION = dict(zip(DYE_TABLE["dye"], DYE_TABLE["region"]))
 
-gdg = pd.read_pickle("data/intermediates/regionalmeltdischarge_withd18O.pkl")
+from myconfig.D18O_VARIANT import REGION_TABLE, D18O_DIR, PROXYMAG, VARIANT
+gdg = pd.read_pickle(REGION_TABLE)
 
 gdg['Newnames'] = DYE_TABLE["region"]
 
@@ -140,7 +141,7 @@ d18O_results = build_d18O_results(
     experiments=EXPERIMENTS,
     result_input=results,
     d18O_lookup=lookup,
-    outdir="data/intermediates/dyestuff_modelpaper/",
+    outdir=D18O_DIR,
     keep_in_memory=True, # put it in my jupyter Notebook memory
     save=True,
     suffix="_mean",
@@ -152,7 +153,7 @@ d18O_results_min = build_d18O_results(
     experiments=EXPERIMENTS,
     result_input=results,
     d18O_lookup=lookup_min,
-    outdir="data/intermediates/dyestuff_modelpaper/min/",
+    outdir=D18O_DIR + "min/",
     keep_in_memory=True, # put it in my jupyter Notebook memory
     save=True,
     suffix="_mean",
@@ -164,7 +165,7 @@ d18O_results_max = build_d18O_results(
     experiments=EXPERIMENTS,
     result_input=results,
     d18O_lookup=lookup_max,
-    outdir="data/intermediates/dyestuff_modelpaper/max/",
+    outdir=D18O_DIR + "max/",
     keep_in_memory=True, # put it in my jupyter Notebook memory
     save=True,
     suffix="_mean",
