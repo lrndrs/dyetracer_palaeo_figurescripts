@@ -406,6 +406,25 @@ mean_predict_lookup, mean_predict_lookup_old = build_d18O_mean_lookup(
 )
 
 
+# --- box means of the predicted fields (same fields as the red numbers in Fig. 5) ---
+# North Atlantic basin box (Fig. 5) and a Bay of Biscay box for the abstract's "local" value.
+BOB_BOX = dict(lon_min=-10, lon_max=0, lat_min=43, lat_max=48)
+bob_predict_lookup, _ = build_d18O_mean_lookup(
+    experiments=EXPERIMENTS_prediction,
+    d18O_results=d18O_results_predict,
+    **BOB_BOX,
+)
+_rows = []
+for _mode, _d in mean_predict_lookup.items():
+    for _scen, _val in _d.items():
+        _rows.append({"mode": _mode, "scenario": _scen,
+                      "NA_basin_20-65N_80W-0": _val,
+                      "BayOfBiscay_43-48N_10W-0": bob_predict_lookup.get(_mode, {}).get(_scen, np.nan)})
+_box_df = pd.DataFrame(_rows)
+print("\nPredicted d18O box means (permil), as in Fig. 5:")
+print(_box_df.round(4).to_string(index=False))
+_box_df.to_csv(f"figures/Fig5_box_means_predict_{VARIANT}.csv", index=False)
+
 # --- cell 8 ---
 #Libraries
 import numpy as np
