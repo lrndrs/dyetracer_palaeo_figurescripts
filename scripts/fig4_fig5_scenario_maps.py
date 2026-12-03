@@ -2010,7 +2010,7 @@ ax.plot(
 ax.text(
     0.95,
     0.95,
-    f"slope={slope:.2f}\nR={r:.2f}",
+    f"slope={slope:.2f}",
     transform=ax.transAxes,
     ha="right",
     va="top",
@@ -2179,7 +2179,7 @@ ax.plot(
 ax.text(
     0.95,
     0.95,
-    f"slope={slope:.2f}\nR={r:.2f}",
+    f"slope={slope:.2f}",
     transform=ax.transAxes,
     ha="right",
     va="top",
@@ -2337,7 +2337,7 @@ ax.plot(
 ax.text(
     0.95,
     0.95,
-    f"slope={slope:.2f}\nR={r:.2f}",
+    f"slope={slope:.2f}",
     transform=ax.transAxes,
     ha="right",
     va="top",
@@ -2397,7 +2397,7 @@ line_handles = [
         linestyle=":",
         linewidth=1.5,
         alpha=0.3,
-        label="Prediction"
+        label="Composite"
     ),
     Line2D(
         [0],
@@ -2604,7 +2604,7 @@ for ax,(regx,regy) in zip(axes_scatter,region_pairs):
     ax.text(
         0.95,
         0.95,
-        f"slope={slope:.2f}\nR={r:.2f}",
+        f"slope={slope:.2f}",
         transform=ax.transAxes,
         ha="right",
         va="top",
@@ -2911,7 +2911,7 @@ for ax,(regx,regy) in zip(axes_scatter,region_pairs):
     ax.text(
         0.95,
         0.95,
-        f"slope={slope:.2f}\nR={r:.2f}",
+        f"slope={slope:.2f}",
         transform=ax.transAxes,
         ha="right",
         va="top",
