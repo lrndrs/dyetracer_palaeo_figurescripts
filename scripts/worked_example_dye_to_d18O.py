@@ -58,9 +58,13 @@ def fmt(x, unit=""):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dye", default="dye01")
-    ap.add_argument("--scenario", default="17.8k", choices=["17.8k", "19.4k"],
-                    help="simulated scenarios only (18.2k/20.7k are composites)")
+    ap.add_argument("--scenario", default="17.8k", choices=["17.8k", "18.2k", "19.4k", "20.7k"],
+                    help="17.8k/19.4k for the scenario runs; any scenario with --composite")
+    ap.add_argument("--composite", action="store_true",
+                    help="use the composite (ensemble-mean dye, mean_dye_<mode>.nc) as in Fig. 5 (R2.O6)")
     args = ap.parse_args()
+    if not args.composite and args.scenario not in ("17.8k", "19.4k"):
+        ap.error("18.2k/20.7k exist only as composite: add --composite")
     dye, scen = args.dye, args.scenario
     d = int(dye[-2:])
     region = dict(zip(DYE_TABLE["dye"], DYE_TABLE["region"]))[dye]
@@ -94,6 +98,8 @@ def main():
     print(f"        (table, -35 permil: {row[f'mean (-35.0) region d18O anomaly {sc}']:+.4f} permil)")
 
     # 4.+5. dye at sites
+    if args.composite:
+        return composite_sites(args, dye, d, region, scen, Q, V_melt, V_region, dd_region)
     results = run_pipeline(
         experiments=EXPERIMENTS, outdir=pp.INTERMED + "/",
         keep_in_memory=True, save=False, overwrite=False,
@@ -144,6 +150,47 @@ def main():
 
     os.makedirs("figures", exist_ok=True)
     out = f"figures/worked_example_{region}_{scen}.csv"
+    pd.DataFrame(rows).to_csv(out, index=False)
+    print(f"\nWrote {out}")
+
+
+def composite_sites(args, dye, d, region, scen, Q, V_melt, V_region, dd_region):
+    """Steps 4+5 with the composite dye fields (same fields as Fig. 5 / composite_numbers.py)."""
+    sys.path.insert(0, os.path.dirname(__file__))
+    from composite_numbers import load
+    with open(os.path.join(pp.INTERMED, "land_uptakemasks.pkl"), "rb") as f:
+        masks = pickle.load(f)
+    _, lookup = pp.build_lookup()
+    rows = []
+    print("\nStep 4+5  Normalised dye at the sites (COMPOSITE) and resulting d18O anomaly")
+    for mode in pp.MODES:
+        ds = load(mode)
+        area_2d = pp.cell_area_2d(ds.latitude.values, ds["dye00"])
+        all_fields = {k: ds[f"dye0{k}"] for k in range(9)}
+        for site in SITES:
+            info = PROXYSITES[site]
+            dye_val = {}
+            for k, fld in all_fields.items():
+                if info["type"] == "Marine Sediment Core":
+                    dye_val[k] = pp.extract_ocean_proxy(fld, info["lat"], info["lon"])
+                else:
+                    um = masks[UPTAKE_KEY[site]][pp.UPTAKE_MODES[mode]]
+                    dye_val[k] = pp.extract_land_proxy(fld, um, area_2d)
+            dd_site = {k: dye_val[d] * v for k, v in dd_region.items()}
+            total = sum(dye_val[k] * lookup[scen][f"dye0{k}"] for k in range(9))
+            share = 100 * dd_site["mean"] / total if total else np.nan
+            print(f"\n  [{mode}] {site}")
+            print(f"        dye_site      = {dye_val[d]:.4f} ndi")
+            print(f"        dd18O_site    = {dye_val[d]:.4f} ndi x {dd_region['mean']:+.4f} permil = "
+                  f"{dd_site['mean']:+.4f} permil  (range {dd_site['max']:+.4f} ... {dd_site['min']:+.4f})")
+            print(f"        total, all 9 regions = {total:+.4f} permil  -> this region: {share:.0f} %")
+            rows.append({"region": region, "dye": dye, "scenario": scen, "mode": mode, "site": site,
+                         "field": "composite", "Q_Sv": Q, "V_melt_m3": V_melt, "V_region_m3": V_region,
+                         "dd18O_region_permil": dd_region["mean"], "dye_site_ndi": dye_val[d],
+                         "dd18O_site_permil": dd_site["mean"],
+                         "dd18O_site_min": dd_site["min"], "dd18O_site_max": dd_site["max"],
+                         "total_all_regions_permil": total, "share_pct": share})
+    out = f"figures/worked_example_{region}_{scen}_composite.csv"
     pd.DataFrame(rows).to_csv(out, index=False)
     print(f"\nWrote {out}")
 
