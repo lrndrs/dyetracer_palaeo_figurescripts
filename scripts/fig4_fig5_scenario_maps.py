@@ -2312,42 +2312,43 @@ for i, snap in enumerate(snapshots):
 # overall scaling relationship
 # -----------------------------
 
-slope, r = slope_through_origin(
-    x_all,
-    y_all
-)
-
-
-# plot slope line
-xmin,xmax=ax.get_xlim()
-
-xx=np.linspace(xmin,xmax,100)
-
-ax.plot(
-    xx,
-    slope*xx,
-    color="black",
-    linewidth=2,
-    linestyle="-",
-    zorder=1,
-)
-
-
-# annotate
-ax.text(
-    0.95,
-    0.95,
-    f"slope={slope:.2f}",
-    transform=ax.transAxes,
-    ha="right",
-    va="top",
-    fontsize=10,
-    bbox=dict(
-        facecolor="white",
-        alpha=0.7,
-        edgecolor="none"
-    )
-)
+# Simulation slope removed (Laura 2026-12-03): the combined Fig. 4 shows only the composite slope.
+# slope, r = slope_through_origin(
+#     x_all,
+#     y_all
+# )
+# 
+# 
+# # plot slope line
+# xmin,xmax=ax.get_xlim()
+# 
+# xx=np.linspace(xmin,xmax,100)
+# 
+# ax.plot(
+#     xx,
+#     slope*xx,
+#     color="black",
+#     linewidth=2,
+#     linestyle="-",
+#     zorder=1,
+# )
+# 
+# 
+# # annotate
+# ax.text(
+#     0.95,
+#     0.95,
+#     f"slope={slope:.2f}",
+#     transform=ax.transAxes,
+#     ha="right",
+#     va="top",
+#     fontsize=10,
+#     bbox=dict(
+#         facecolor="white",
+#         alpha=0.7,
+#         edgecolor="none"
+#     )
+# )
 
 
 
