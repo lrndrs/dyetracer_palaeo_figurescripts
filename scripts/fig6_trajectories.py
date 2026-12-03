@@ -61,15 +61,22 @@ modes = ["xqeie", "xqeic"]  # zonal, cold
 # --- Load datasets with progress bar ---
 data = {}
 
-# --- Decide on treshhold value (0.0, 0.01, 0.1)
-th = 'th00'
+# --- Trajectory set (revision, 2026-12-03): v3 trajectories, uptake threshold 0.01 (th001),
+#     30-day back-trajectories, boundary-layer uptake (UABL), precipitation-weighted per model month
+#     with paleoclimate-agent scripts/trajectories/weighted_uptake_means.py.
+#     The submitted version used the v2 th00 UTOT files (now in data/trajectories/v2_th00/).
+TRAJ_SET = os.environ.get("TRAJ_SET", "v3_th001")
 
-print("📦 Loading weighted UTOT datasets...")
+print(f"📦 Loading weighted uptake datasets ({TRAJ_SET})...")
 for loc in tqdm(locations, desc="Locations"):
     data[loc] = {}
     for mode in tqdm(modes, desc=f"{loc} modes", leave=False):
-        f = f"{base_path}/{loc}_{mode}_{th}_UTOT_weighted.nc"
-        data[loc][mode] = xr.open_dataarray(f).squeeze()  # remove singleton dims
+        if TRAJ_SET == "v3_th001":
+            f = f"{base_path}/{loc}_{mode}_th001_30days_UABL_weighted.nc"
+            data[loc][mode] = xr.open_dataset(f)["uptake_weighted"]  # has lat/lon already
+        else:  # old submitted version
+            f = f"{base_path}/v2_th00/{loc}_{mode}_th00_UTOT_weighted.nc"
+            data[loc][mode] = xr.open_dataarray(f).squeeze()  # remove singleton dims
 
 print("✅ All datasets loaded successfully.")
 
@@ -92,7 +99,9 @@ lat = np.linspace(-90, 90, 361)
 for loc in data:
     for mode in data[loc]:
         da = data[loc][mode]
-        
+        if "dimx_N" not in da.dims:  # v3 files already carry lat/lon
+            continue
+
         # Assign coordinates explicitly
         da = da.assign_coords(
             lon=("dimx_N", lon),
@@ -221,6 +230,15 @@ levels = np.array([
     10.0    # 10
 ])
 
+# Revision (Laura 2026-12-03): the v3 th001 30-day fields peak at 1.0-1.7 (x1e-7) instead of
+# 5-8, so the colour scale is about 3x smaller (rounded levels; lowest level kept at 0.001).
+if TRAJ_SET == "v3_th001":
+    levels = np.array([1e-3, 0.02, 0.03, 0.08, 0.13, 0.2, 0.27, 0.4,
+                       0.7, 1.0, 1.3, 1.7, 2.0, 2.7, 3.3])
+    MAIN_TICKLABELS = ["0.001", "0.03", "0.13", "0.27", "0.7", "1.3", "2", "3.3"]
+else:
+    MAIN_TICKLABELS = ["0.001", "0.1", "0.4", "0.8", "2", "4", "6", "10"]
+
 norm_main = BoundaryNorm(
     levels,
     ncolors=cmap_main.N,
@@ -232,7 +250,7 @@ norm_main = BoundaryNorm(
 # DIFFERENCE NORMALIZATION
 # ============================================================
 
-diff_max = 2
+diff_max = 0.6 if TRAJ_SET == "v3_th001" else 2  # ~3x smaller for v3
 
 diff_levels = np.linspace(
     -diff_max,
@@ -526,16 +544,7 @@ cb_main.set_ticks([
     14
 ])
 
-cb_main.set_ticklabels([
-    "0.001",
-    "0.1",
-    "0.4",
-    "0.8",
-    "2",
-    "4",
-    "6",
-    "10"
-])
+cb_main.set_ticklabels(MAIN_TICKLABELS)
 
 cb_main.set_label(
     "Moisture uptakes [ % / (10⁵ km²) ]",
@@ -587,11 +596,24 @@ cb_diff.ax.tick_params(
 # SAVE / SHOW
 # ============================================================
 
+# With this cartopy version the map axes return a NaN tight bbox, so bbox_inches="tight"
+# kept only the colourbars (seen in unattended Agg runs). Build the crop box by hand from the
+# map frames and the colourbar axes, plus a margin for the lat/lon labels (inches).
+from matplotlib.transforms import Bbox
+fig.canvas.draw()
+_r = fig.canvas.get_renderer()
+_boxes = []
+for _ax in fig.axes:
+    _bb = _ax.get_tightbbox(_r)
+    if _bb is None or not np.all(np.isfinite(_bb.extents)):
+        _bb = _ax.patch.get_window_extent(_r)
+    _boxes.append(_bb)
+_bb = Bbox.union(_boxes).transformed(fig.dpi_scale_trans.inverted())
+FIG6_BBOX = Bbox.from_extents(_bb.x0 - 0.55, _bb.y0 - 0.05, _bb.x1 + 0.1, _bb.y1 + 0.1)
 plt.savefig(
-"figures/Fig6_Rev_Trajectories.pdf",
+"figures/Fig6_Rev_Trajectories.pdf" if TRAJ_SET == "v3_th001" else f"figures/Fig6_Rev_Trajectories_{TRAJ_SET}.pdf",
 dpi=300,
-bbox_inches="tight",
-pad_inches=0.05,
+bbox_inches=FIG6_BBOX,
 facecolor="white"
 )
 
@@ -912,6 +934,13 @@ print("✅ Regridding complete. Which locations:", list(da_regridded.keys())[:3]
 # Export the uptake mask as intermediate product
 import pickle
 
-with open("data/intermediates/dyestuff_modelpaper/land_uptakemasks.pkl", "wb") as f:
+# NOTE: land_uptakemasks.pkl feeds the terrestrial (La Vallina, NGRIP, Cave Without a Name) composite
+# numbers (precompute_proxymag, Fig. 5/7, worked example). The v3 masks are written to a separate file
+# until Laura decides to switch; set WRITE_LAND_MASKS=main to overwrite the file in use.
+_mask_file = ("data/intermediates/dyestuff_modelpaper/land_uptakemasks.pkl"
+              if os.environ.get("WRITE_LAND_MASKS") == "main" or TRAJ_SET != "v3_th001"
+              else f"data/intermediates/dyestuff_modelpaper/land_uptakemasks_{TRAJ_SET}.pkl")
+print("writing", _mask_file)
+with open(_mask_file, "wb") as f:
     pickle.dump(da_regridded, f, protocol=pickle.HIGHEST_PROTOCOL)
 
