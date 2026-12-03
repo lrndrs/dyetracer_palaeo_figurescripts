@@ -97,14 +97,13 @@ def box_mean(da, b):
     return da.weighted(w.fillna(0)).mean((la, lo))
 
 
-def nearest4(da, lat, lon):
-    """Mean over the four grid cells around a site (as for the ocean sites in Fig. 7)."""
+def nearest4(da, lat, lon, size=2):
+    """Cos-lat weighted mean in a +/- size degree box around a site, as
+    precompute_proxymag.extract_ocean_proxy (the Fig. 7 ocean-site values)."""
     la, lo = latlon(da)
-    lats, lons = da[la].values, lon180(da[lo].values)
-    ilat = np.argsort(np.abs(lats - lat))[:2]
-    dlon = np.abs(((lons - lon) + 180) % 360 - 180)
-    ilon = np.argsort(dlon)[:2]
-    return da.isel({la: ilat, lo: ilon}).mean((la, lo))
+    m = box_mask(da, (lat - size, lat + size, lon - size, lon + size))
+    w = np.cos(np.deg2rad(da[la])) * m
+    return da.weighted(w.fillna(0)).mean((la, lo))
 
 
 def window(ds):
