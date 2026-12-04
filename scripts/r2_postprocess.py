@@ -26,6 +26,13 @@ SCEN = {"17.8k": ("17.8ka", -17800), "18.2k": ("18.2 ka", -18200),
         "19.4k": ("19.4 ka", -19400), "20.7k": ("20.7 ka", -20700)}
 DYES = [f"dye{i:02d}" for i in range(9)]  # row order of REGION_TABLE = DYE_TABLE order
 FIRST, LAST = 450, 500
+# Global dye inventory per year relative to dye00 (r2_server_extract.py norm). Constant in time = conservative.
+# The regional dyes differ (0.22-1.13, scales with the cos(lat) of the region: per-cell normalisation), and dye09
+# (total dye) is in other units (0.012). So each dye is converted to flux-equivalent units: dye * F / inventory.
+INVENTORY = {
+    "xpraj": dict(zip([f"dye{i:02d}" for i in range(10)],
+                      [1.000, 0.804, 0.518, 0.223, 0.365, 0.517, 0.667, 1.006, 1.123, 0.012])),  # year 500, 2026-12-04
+}
 
 
 def fluxes():
@@ -91,10 +98,14 @@ def job_untagged():
     for f in files:
         ds = xr.open_dataset(f)
         mode, sc = ds.attrs["mode"], ds.attrs["scenario"]
-        # dye09 = total dye, normalised like the regional dyes (1 ndi/yr) -> weight regions by flux share
-        tagged = sum(ds[d] * reg[sc][d] / tot[sc] for d in DYES)
-        untag = ds["dye09"] - tagged
-        frac = untag / ds["dye09"]
+        # flux-equivalent fields: dye * F / (inventory per year); the common factor of dye00 cancels in the ratios
+        inv = INVENTORY.get(ds.attrs["exp"]) or INVENTORY["xpraj"]
+        if ds.attrs["exp"] not in INVENTORY:
+            print(f"  note: {ds.attrs['exp']} uses the xpraj inventories (run 'norm' for it to check dye09)")
+        total = ds["dye09"] * tot[sc] / inv["dye09"]
+        tagged = sum(ds[d] * reg[sc][d] / inv[d] for d in DYES)
+        untag = total - tagged
+        frac = untag / total
         lat = ds[[c for c in ds.dims if "lat" in c][0]]
         lon = ds[[c for c in ds.dims if "lon" in c][0]]
         lon180 = ((lon + 180) % 360) - 180
@@ -102,7 +113,7 @@ def job_untagged():
         w = np.cos(np.deg2rad(lat)) * box
         rows.append(dict(mode=mode, scenario=sc, exp=ds.attrs["exp"],
                          tagged_flux_share=sum(reg[sc].values()) / tot[sc],
-                         NA_untagged_share_of_total_dye=float(untag.weighted(w).sum() / ds["dye09"].weighted(w).sum()),
+                         NA_untagged_share_of_total_dye=float(untag.weighted(w).sum() / total.weighted(w).sum()),
                          global_min_untagged=float(untag.min())))
         per_mode.setdefault(mode, []).append(frac)
     out = pd.DataFrame(rows)
