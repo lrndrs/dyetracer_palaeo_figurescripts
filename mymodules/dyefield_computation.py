@@ -457,6 +457,27 @@ def build_mld_lookup(
     return mld_lookup
 
 
+def load_mld_extract(season="annual", indir="data/intermediates/r2", exclude=None):
+    """MLD lookup from the server extract (r2_server_extract.py mld): mld_lookup[state][exp] = DataArray.
+
+    season: "annual" (annual mean) or "djfm" (same as build_mld_lookup). Full segment, first time step dropped.
+    """
+    import glob
+    exclude = set(exclude or ())
+    var = {"annual": "mld_annual", "djfm": "mld_djfm"}[season]
+    files = sorted(glob.glob(str(Path(indir) / "r2_mld_*.nc")))
+    if not files:
+        raise FileNotFoundError(f"no r2_mld_*.nc in {indir}; run r2_server_extract.py mld on the server")
+    lookup = {}
+    for f in files:
+        ds = xr.open_dataset(f)
+        if ds.attrs["exp"] in exclude:
+            continue
+        lookup.setdefault(ds.attrs["mode"], {})[ds.attrs["exp"]] = ds[var].load()
+        ds.close()
+    return lookup
+
+
 # AMOC time series
 
 from pathlib import Path

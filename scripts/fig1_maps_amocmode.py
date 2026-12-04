@@ -118,15 +118,18 @@ import mymodules.dyefield_computation as dc
 dir(dc)
 
 # --- cell 6 ---
-from mymodules.dyefield_computation import build_mld_lookup
+from mymodules.dyefield_computation import build_mld_lookup, load_mld_extract
 from myconfig.EXPERIMENTS import EXPERIMENTS
 
-mld_lookup = build_mld_lookup(
-    EXPERIMENTS,
-    outdir="data/intermediates",
-    overwrite=False,
-    exclude=('xqeic','xqeie','xpujm'), #simulations to be excluded here from the total experiments
-)
+# MLD season for panel b: "annual" (R2.O5, consistent with the mode classification; needs the server extract
+# data/intermediates/r2/r2_mld_*.nc from r2_server_extract.py mld) or "djfm" (winter, as published / mld_lookup.pkl)
+MLD_SEASON = "annual"
+EXCLUDE = ('xqeic', 'xqeie', 'xpujm')  # simulations excluded here from the total experiments
+
+if MLD_SEASON == "djfm":
+    mld_lookup = build_mld_lookup(EXPERIMENTS, outdir="data/intermediates", overwrite=False, exclude=EXCLUDE)
+else:
+    mld_lookup = load_mld_extract(MLD_SEASON, exclude=EXCLUDE)
 
 # --- cell 7 ---
 # mld stats
@@ -331,7 +334,7 @@ ax_ts = [
 # TOP ROW: MEAN MLD MAP + STD STIPPLING
 # --------------------------------------------------
 
-norm = Normalize(vmin=0,vmax=640)
+norm = Normalize(vmin=0, vmax=640 if MLD_SEASON == "djfm" else 300)  # CHECK annual range after first run
 
 im = None
 
@@ -506,7 +509,7 @@ cb = fig.colorbar(
 )
 
 cb.set_label(
-    "Mean winter MLD (m)"
+    "Mean winter (DJFM) MLD (m)" if MLD_SEASON == "djfm" else "Mean annual MLD (m)"
 )
 
 

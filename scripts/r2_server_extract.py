@@ -17,11 +17,15 @@ Jobs (see claude-meltmodelrevision/tmp/R2_friday_runsheet.md):
            -> r2_maps_surface_<mode>_<scen>_<exp>.nc      (R2.M4d untagged-forcing map, SI)
   b3       surface velocity, years 450-500, 17.8k cold (xpraj) and zonal (xprak):
            -> r2_b3_surface_velocity_17.8k.nc      (R2.O8)
+  mld      mixed layer depth per run, from {MLD_DB}/{exp}/time_series/{exp}.oceanmixedpf.monthly.nc,
+           same selection as build_mld_lookup (mixLyrDpth_mm_uo, first time step dropped, full segment):
+           annual mean and DJFM mean -> r2_mld_<mode>_<scen>_<exp>.nc   (Fig. 1b annual MLD, R2.O5)
 
 Usage:
   python r2_server_extract.py inspect --exp xpraj
   python r2_server_extract.py b1 [--out DIR]
   python r2_server_extract.py b2 [--out DIR]
+  python r2_server_extract.py mld [--out DIR]
   python r2_server_extract.py b3   (defaults: {exp}.oceanuvelpf01/oceanvvelpf01.monthly.nc, first variable)
 """
 import argparse
@@ -35,6 +39,7 @@ import pandas as pd
 import xarray as xr
 
 BASE_DIR = Path(os.environ.get("HADCM3_DB", "/nfs/annie/earpal/database/experiments"))
+MLD_DB = Path(os.environ.get("HADCM3_MLD_DB", "/nfs/see-fs-01_users/eelse/database"))
 FIRST_YEAR, LAST_YEAR = 450, 500  # analysis window (index-based, as in dyefield_computation)
 
 # copy of myconfig/EXPERIMENTS.py (dye runs; hires runs left out)
@@ -284,9 +289,30 @@ def job_b3(out, uvar, vvar, ufile, vfile):
     print("->", out / "r2_b3_surface_velocity_17.8k.nc")
 
 
+def job_mld(out):
+    """Annual-mean and DJFM-mean MLD over the full segment, as in mymodules.dyefield_computation.build_mld_lookup."""
+    for mode, scen in EXPERIMENTS.items():
+        for sc, exp in scen.items():
+            fn = MLD_DB / exp / "time_series" / f"{exp}.oceanmixedpf.monthly.nc"
+            if not fn.exists():
+                print("missing", fn, flush=True)
+                continue
+            ds = xr.open_dataset(fn)
+            mld = ds.mixLyrDpth_mm_uo.isel(unspecified=0, drop=True)[1:]
+            annual = mld.mean("t").load()
+            djfm = mld.where(mld.t.dt.month.isin([12, 1, 2, 3]), drop=True).mean("t").load()
+            o = xr.Dataset({"mld_annual": annual, "mld_djfm": djfm})
+            o.attrs.update(mode=mode, scenario=sc, exp=exp, n_months=int(mld.sizes["t"]),
+                           note="full segment, first time step dropped (as build_mld_lookup)")
+            f = out / f"r2_mld_{mode}_{sc}_{exp}.nc"
+            o.to_netcdf(f)
+            print("mld ->", f.name, flush=True)
+            ds.close()
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("job", choices=["inspect", "norm", "b1", "b2", "b3", "maps"])
+    ap.add_argument("job", choices=["inspect", "norm", "b1", "b2", "b3", "maps", "mld"])
     ap.add_argument("--exp", default="xpraj")
     ap.add_argument("--out", default=".")
     ap.add_argument("--uvar"); ap.add_argument("--vvar")
@@ -304,6 +330,8 @@ def main():
         job_b2(out)
     elif a.job == "maps":
         job_maps(out)
+    elif a.job == "mld":
+        job_mld(out)
     else:
         job_b3(out, a.uvar, a.vvar, a.ufile or "{exp}.oceanuvelpf01.monthly.nc",
                a.vfile or "{exp}.oceanvvelpf01.monthly.nc")
