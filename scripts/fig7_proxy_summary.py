@@ -345,10 +345,10 @@ dyes = DYE_TABLE["dye"].tolist()
 
 # --- cell 17 ---
 scen_mode = [
-    ("17.8k", "cold"),
     ("17.8k", "zonal"),
-    ("19.4k", "cold"),
+    ("17.8k", "cold"),
     ("19.4k", "zonal"),
+    ("19.4k", "cold"),
 ]
 
 xmax = 0.4
@@ -844,10 +844,10 @@ for scenario, mode in scen_mode:
 # --- cell 25 ---
 scen_mode = [
 
-    ("18.2k", "cold"),
     ("18.2k", "zonal"),
-    ("20.7k", "cold"),
+    ("18.2k", "cold"),
     ("20.7k", "zonal"),
+    ("20.7k", "cold"),
 
 ]
 
