@@ -173,6 +173,18 @@ def job_depth():
     tot["ratio_0-100"] = tot["0-100m"] / tot["0-10m"]
     tot.round(3).to_csv("figures/r2_depth_sites.csv")
     print(tot.round(3).to_string())
+    # SI table: per site and mode, 0-50 m and 0-100 m mean as % of 0-10 m, mean over the scenarios
+    t = tot.dropna(subset=["ratio_0-50"]).reset_index()
+    g = t.groupby(["site", "mode"])[["ratio_0-50", "ratio_0-100"]].mean().mul(100).round(0).astype(int)
+    cell = (g["ratio_0-50"].astype(str) + " / " + g["ratio_0-100"].astype(str)).unstack("mode")[["cold", "zonal", "merid"]]
+    cell.to_csv("figures/r2_depth_sites_SI.csv")
+    with open("figures/r2_depth_sites_SI.tex", "w") as f:
+        f.write("\\begin{tabular}{@{}lccc@{}}\n\\toprule\n"
+                "Site & \\textit{cold} & \\textit{zonal} & \\textit{meridional} \\\\ \\midrule\n")
+        for site, r in cell.iterrows():
+            f.write(site + " & " + " & ".join(r.values) + " \\\\\n")
+        f.write("\\bottomrule\n\\end{tabular}\n")
+    print(cell.to_string())
     print("\nratio to 0-10 m, range over sites and scenarios, per mode:")
     print(tot.groupby("mode")[["ratio_0-50", "ratio_0-100"]].agg(["min", "max"]).round(2).to_string())
 
