@@ -185,6 +185,9 @@ def job_budget():
     names = dict(zip(DYE_TABLE.dye, DYE_TABLE.region))
     df = pd.read_csv(os.path.join(R2, "r2_b2_dye_vertical_budget.csv"))
     df = df[df.dye.isin(DYES)].dropna(subset=["frac_to_100m"])  # 18.2k merid has no years 450-500
+    # server columns: frac_top_layer = level 1; frac_to_100m = levels 2.. with level top < 100 m (EXCLUDES level 1);
+    # with HadCM3 L20 the last such level is ~81-117 m -> "upper 100 m" here = levels 1-7, i.e. ~0-117 m
+    df["frac_to_100m"] = df.frac_top_layer + df.frac_to_100m
     df.round(4).to_csv("figures/r2_dye_vertical_budget.csv", index=False)
     g = df.groupby(["dye", "mode"])
     stats = pd.DataFrame({"mean100": 100 * g.frac_to_100m.mean(), "min100": 100 * g.frac_to_100m.min(),
