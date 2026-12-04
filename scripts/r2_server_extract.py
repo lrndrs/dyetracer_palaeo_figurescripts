@@ -7,6 +7,7 @@ any env with xarray + netCDF4 + dask.
 Jobs (see claude-meltmodelrevision/tmp/R2_friday_runsheet.md):
   inspect  list the time_series folder of one run and print dims/variables of the dye,
            velocity and MLD candidates (run this first; it decides whether B2/B3 work)
+  norm     check the dye normalisation (global inventory of each dye relative to dye00; ~1 = same normalisation)
   b1       dye time series: cos-lat weighted surface box means for every year and dye
            -> r2_b1_dye_timeseries.csv            (R2.M2b numbers, R2.M2c, dyeevolve rerun)
   b2       3-D dye, years 450-500: depth-weighted means 0-10/0-50/0-100 m at the six marine
@@ -207,6 +208,23 @@ def job_b2(out):
     print("->", out / "r2_b2_dye_depth_sites.csv", "and", out / "r2_b2_dye_vertical_budget.csv")
 
 
+def job_norm(exp):
+    """Check dye normalisation: global volume integral of each dye at a few years. The dyes are conservative, so the
+    inventory grows by the input; equal inventories (ratio ~1 to dye00) = same normalisation (1 ndi/yr per dye)."""
+    ds = open_dyes(exp)
+    first = ds[list(ds.data_vars)[0]]
+    z = dim_like(first, "depth", "lev", "z")
+    la, lo = latlon(first)
+    t = dim_like(ds, "t", "time") or "t"
+    thk, _ = layer_thickness(ds[z].values)
+    w = xr.DataArray(thk, dims=[z]) * np.cos(np.deg2rad(ds[la]))
+    print(f"{exp}: relative global inventory (sum dye x layer thickness x cos lat), ratio to dye00")
+    for i in (0, 9, 99, ds.sizes[t] - 1):
+        inv = {d: float((ds[d].isel({t: i}) * w).sum(skipna=True)) for d in ds.data_vars}
+        ref = inv["dye00"]
+        print(f"  year {i + 1:3d}: " + "  ".join(f"{d} {v / ref:.3f}" for d, v in inv.items()), flush=True)
+
+
 def job_maps(out):
     """Surface (top layer) 50-yr mean (years 450-500) of all dyes incl. dye09 (= total dye), one file per run.
     For the untagged-forcing map (R2.M4d): dye09 minus the flux-weighted sum of dye00-dye08, computed locally."""
@@ -257,7 +275,7 @@ def job_b3(out, uvar, vvar, ufile, vfile):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("job", choices=["inspect", "b1", "b2", "b3", "maps"])
+    ap.add_argument("job", choices=["inspect", "norm", "b1", "b2", "b3", "maps"])
     ap.add_argument("--exp", default="xpraj")
     ap.add_argument("--out", default=".")
     ap.add_argument("--uvar"); ap.add_argument("--vvar")
@@ -267,6 +285,8 @@ def main():
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
     if a.job == "inspect":
         job_inspect(a.exp)
+    elif a.job == "norm":
+        job_norm(a.exp)
     elif a.job == "b1":
         job_b1(out)
     elif a.job == "b2":
