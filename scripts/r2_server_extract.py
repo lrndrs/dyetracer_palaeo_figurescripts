@@ -84,6 +84,17 @@ def dim_like(da, *keys):
     return None
 
 
+def tdim(obj):
+    """Time dimension by exact name: dim_like(..., "t") also matches 'latitude' or 'depth_1'."""
+    for d in obj.dims:
+        if d.lower() in ("t", "time"):
+            return d
+    for d in obj.dims:
+        if d.lower().startswith("t"):
+            return d
+    sys.exit(f"no time dimension in {tuple(obj.dims)}")
+
+
 def latlon(da):
     return dim_like(da, "lat"), dim_like(da, "lon")
 
@@ -115,7 +126,7 @@ def nearest4(da, lat, lon, size=2):
 
 
 def window(ds):
-    t = dim_like(ds, "t", "time") or "t"
+    t = tdim(ds)
     return ds.isel({t: slice(FIRST_YEAR, LAST_YEAR)}), t
 
 
@@ -155,7 +166,7 @@ def job_b1(out):
             z = dim_like(ds[list(ds.data_vars)[0]], "depth", "lev", "z")
             if z:
                 ds = ds.isel({z: 0})
-            t = dim_like(ds, "t", "time") or "t"
+            t = tdim(ds)
             for dye in ds.data_vars:
                 for b, bb in BOXES.items():
                     ts = box_mean(ds[dye], bb).load().values.ravel()
@@ -215,7 +226,7 @@ def job_norm(exp):
     first = ds[list(ds.data_vars)[0]]
     z = dim_like(first, "depth", "lev", "z")
     la, lo = latlon(first)
-    t = dim_like(ds, "t", "time") or "t"
+    t = tdim(ds)
     thk, _ = layer_thickness(ds[z].values)
     w = xr.DataArray(thk, dims=[z]) * np.cos(np.deg2rad(ds[la]))
     print(f"{exp}: relative global inventory (sum dye x layer thickness x cos lat), ratio to dye00")
@@ -255,15 +266,15 @@ def job_b3(out, uvar, vvar, ufile, vfile):
         dv = xr.open_mfdataset(fv, combine="by_coords")
         u = du[uvar or list(du.data_vars)[0]]
         v = dv[vvar or list(dv.data_vars)[0]]
-        tdim = dim_like(u, "t", "time") or "t"
-        nper = u.sizes[tdim] // 500 if u.sizes[tdim] >= 1000 else 1  # monthly -> 12 per year
-        u = u.isel({tdim: slice(FIRST_YEAR * nper, LAST_YEAR * nper)})
-        v = v.isel({tdim: slice(FIRST_YEAR * nper, LAST_YEAR * nper)})
+        td = tdim(u)
+        nper = u.sizes[td] // 500 if u.sizes[td] >= 1000 else 1  # monthly -> 12 per year
+        u = u.isel({td: slice(FIRST_YEAR * nper, LAST_YEAR * nper)})
+        v = v.isel({td: slice(FIRST_YEAR * nper, LAST_YEAR * nper)})
         z = dim_like(u, "depth", "lev", "z")
         if z:
             u, v = u.isel({z: 0}), v.isel({z: 0})
-        res[f"u_{mode}"] = u.mean(tdim).load()
-        res[f"v_{mode}"] = v.mean(tdim).load()
+        res[f"u_{mode}"] = u.mean(td).load()
+        res[f"v_{mode}"] = v.mean(td).load()
         print(f"b3 {exp}: {nper} steps/yr, dims {u.dims}", flush=True)
     ds = xr.Dataset(res)
     ds["u_diff"] = ds["u_cold"] - ds["u_zonal"]
