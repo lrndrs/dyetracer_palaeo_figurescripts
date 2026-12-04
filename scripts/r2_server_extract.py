@@ -19,7 +19,7 @@ Usage:
   python r2_server_extract.py inspect --exp xpraj
   python r2_server_extract.py b1 [--out DIR]
   python r2_server_extract.py b2 [--out DIR]
-  python r2_server_extract.py b3 --uvar <name> --vvar <name> --ufile <pattern> [--vfile <pattern>]
+  python r2_server_extract.py b3   (defaults: {exp}.oceanuvelpf01/oceanvvelpf01.monthly.nc, first variable)
 """
 import argparse
 import glob
@@ -65,8 +65,13 @@ def open_dyes(exp):
     files = dye_files(exp)
     if not files:
         sys.exit(f"no dye files for {exp} in {BASE_DIR / exp / 'time_series'}")
-    ds = xr.open_mfdataset(files, combine="by_coords", chunks={})
-    return ds.rename_vars({old: f"dye{i:02d}" for i, old in enumerate(ds.data_vars)})
+    # every file holds the same variable name (otracer1_ym_dpth) -> open one by one, name by file (dye00 ... dye09)
+    out = {}
+    for f in files:
+        name = Path(f).name.split(".")[1]
+        d = xr.open_dataset(f, chunks={})
+        out[name] = d[list(d.data_vars)[0]]
+    return xr.Dataset(out)
 
 
 def dim_like(da, *keys):
@@ -208,8 +213,10 @@ def job_b3(out, uvar, vvar, ufile, vfile):
         fv = sorted(glob.glob(str(d / (vfile or ufile).format(exp=exp))))
         if not fu or not fv:
             sys.exit(f"{exp}: no files for {ufile} / {vfile} in {d}; run 'inspect' first")
-        u = xr.open_mfdataset(fu, combine="by_coords")[uvar]
-        v = xr.open_mfdataset(fv, combine="by_coords")[vvar]
+        du = xr.open_mfdataset(fu, combine="by_coords")
+        dv = xr.open_mfdataset(fv, combine="by_coords")
+        u = du[uvar or list(du.data_vars)[0]]
+        v = dv[vvar or list(dv.data_vars)[0]]
         tdim = dim_like(u, "t", "time") or "t"
         nper = u.sizes[tdim] // 500 if u.sizes[tdim] >= 1000 else 1  # monthly -> 12 per year
         u = u.isel({tdim: slice(FIRST_YEAR * nper, LAST_YEAR * nper)})
@@ -245,9 +252,8 @@ def main():
     elif a.job == "b2":
         job_b2(out)
     else:
-        if not (a.uvar and a.vvar and a.ufile):
-            sys.exit("b3 needs --uvar --vvar --ufile (find them with 'inspect')")
-        job_b3(out, a.uvar, a.vvar, a.ufile, a.vfile)
+        job_b3(out, a.uvar, a.vvar, a.ufile or "{exp}.oceanuvelpf01.monthly.nc",
+               a.vfile or "{exp}.oceanvvelpf01.monthly.nc")
 
 
 if __name__ == "__main__":
