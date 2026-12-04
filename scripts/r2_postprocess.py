@@ -248,11 +248,35 @@ def job_velocity():
     print("-> figures/r2_surface_velocity_17.8k.pdf (draft SI figure)")
 
 
+def job_intvar():
+    """R2.M5a SI table: interannual std (years 450-500) of the d18O composite at the marine sites, per mode, as the range
+    over the scenarios. Input figures/r2_internal_variability.csv (r2_local_analyses.py intvar); upper bound = dye
+    contributions fully correlated (sum of the regional std), the conservative choice."""
+    d = pd.read_csv("figures/r2_internal_variability.csv")
+    g = d.groupby(["site", "mode"])
+    lo, hi = g.std_fully_correlated.min(), g.std_fully_correlated.max()
+    mean = g["mean"].mean()
+    cell = (lo.map("{:.2f}".format) + "--" + hi.map("{:.2f}".format)).unstack("mode")[["cold", "zonal", "merid"]]
+    mcell = mean.map("{:.2f}".format).unstack("mode")[["cold", "zonal", "merid"]]
+    order = ["PS2644-5", "MD95-2010", "MD03-2664", "ODP980", "MD95-2042", "MD02-2552"]
+    cell, mcell = cell.loc[order], mcell.loc[order]
+    cell.to_csv("figures/r2_internal_variability_SI.csv")
+    with open("figures/r2_internal_variability_SI.tex", "w") as f:
+        f.write("\\begin{tabular}{@{}lccc@{}}\n\\toprule\n"
+                "Site & \\textit{cold} & \\textit{zonal} & \\textit{meridional} \\\\ \\midrule\n")
+        for site in order:
+            f.write(site + " & " + " & ".join(f"{a} ({m})" for a, m in zip(cell.loc[site].values, mcell.loc[site].values))
+                    + " \\\\\n")
+        f.write("\\bottomrule\n\\end{tabular}\n")
+    print("std range over scenarios (permil), mean anomaly in brackets"); print(cell.to_string()); print(mcell.to_string())
+    print("-> figures/r2_internal_variability_SI.csv / .tex")
+
+
 if __name__ == "__main__":
     sys.path.insert(0, os.path.dirname(__file__))
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # repo root for myconfig
     jobs = {"steady": job_steady, "untagged": job_untagged, "depth": job_depth,
-            "budget": job_budget, "velocity": job_velocity}
+            "budget": job_budget, "velocity": job_velocity, "intvar": job_intvar}
     if len(sys.argv) < 2 or sys.argv[1] not in jobs:
         sys.exit(__doc__)
     jobs[sys.argv[1]]()
