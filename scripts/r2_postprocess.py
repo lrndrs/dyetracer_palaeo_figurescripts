@@ -26,6 +26,7 @@ SCEN = {"17.8k": ("17.8ka", -17800), "18.2k": ("18.2 ka", -18200),
         "19.4k": ("19.4 ka", -19400), "20.7k": ("20.7 ka", -20700)}
 DYES = [f"dye{i:02d}" for i in range(9)]  # row order of REGION_TABLE = DYE_TABLE order
 FIRST, LAST = 450, 500
+SC_COLOR = {"17.8k": "tab:blue", "18.2k": "tab:orange", "19.4k": "tab:green", "20.7k": "tab:red"}
 # Global dye inventory per year relative to dye00 (r2_server_extract.py norm). Constant in time = conservative.
 # The regional dyes differ (0.22-1.13, scales with the cos(lat) of the region: per-cell normalisation), and dye09
 # (total dye) is in other units (0.012). So each dye is converted to flux-equivalent units: dye * F / inventory.
@@ -60,32 +61,55 @@ def plateau_fit(y):
 
 
 def job_steady():
+    """Per box: d18O composite (sum of dye x regional d18O lookup) per 50-yr block, and the change of the
+    450-500 mean against the 300-450 and 400-450 means. Per-dye plateau fits go to r2_steady_state_perdye.csv
+    (the exponential fits are unstable where the dye oscillates, so the block table is the main result)."""
+    from precompute_proxymag import build_lookup
+    _, lookup = build_lookup()
     df = pd.read_csv(os.path.join(R2, "r2_b1_dye_timeseries.csv"))
-    df = df[df.dye.isin(DYES)]
+    df = df[df.dye.isin(DYES)].copy()
+    df["d18O"] = [v * lookup[s][d] for v, s, d in zip(df.value, df.scenario, df.dye)]
+    comp = df.groupby(["mode", "scenario", "box", "year"]).d18O.sum().reset_index()
     rows = []
+    for (mode, sc, box), g in comp.groupby(["mode", "scenario", "box"]):
+        y = g.sort_values("year").d18O.values
+        if len(y) < LAST - 1:
+            print(f"  skip {mode} {sc} {box}: only {len(y)} years")
+            continue
+        e = y[FIRST:LAST].mean()
+        r = dict(mode=mode, scenario=sc, box=box,
+                 **{f"blk{i:03d}_{i + 50:03d}": y[i:i + 50].mean() for i in range(0, 500, 50)},
+                 chg_vs_300_450_pct=100 * (e / y[300:450].mean() - 1),
+                 chg_vs_400_450_pct=100 * (e / y[400:450].mean() - 1))
+        rows.append(r)
+    out = pd.DataFrame(rows)
+    out.to_csv("figures/r2_steady_state.csv", index=False)
+    print("d18O composite: change of the 450-500 mean vs 300-450 / 400-450 (%)")
+    print(out.pivot_table(index=["mode", "scenario"], columns="box",
+                          values="chg_vs_300_450_pct").round(0).to_string())
+    # per-dye plateau fits (diagnostic only)
+    pd_rows = []
     for (mode, sc, box, dye), g in df.groupby(["mode", "scenario", "box", "dye"]):
         y = g.sort_values("year").value.values
         if len(y) < LAST:
             continue
-        m_end = y[FIRST:LAST].mean()
-        m_prev = y[FIRST - 100:LAST - 100].mean()
         a, tau = plateau_fit(y)
-        rows.append(dict(mode=mode, scenario=sc, box=box, dye=dye, mean_450_500=m_end,
-                         change_last100yr_pct=100 * (m_end - m_prev) / m_end if m_end else np.nan,
-                         plateau=a, tau_yr=tau,
-                         missing_vs_plateau_pct=100 * (a - m_end) / a if a else np.nan))
-    out = pd.DataFrame(rows)
-    out.to_csv("figures/r2_steady_state.csv", index=False)
-    na = out[out.box == "NA_basin"]
-    print("NA basin, per mode: median / max change over the last 100 yr (%), median tau (yr), "
-          "median missing vs plateau (%)")
-    print(na.groupby("mode").agg(change_med=("change_last100yr_pct", "median"),
-                                 change_max=("change_last100yr_pct", "max"),
-                                 tau_med=("tau_yr", "median"),
-                                 missing_med=("missing_vs_plateau_pct", "median")).round(1).to_string())
-    print("\nslowest dyes (NA basin, change over the last 100 yr > 5 %):")
-    print(na[na.change_last100yr_pct > 5][["mode", "scenario", "dye", "change_last100yr_pct", "tau_yr"]]
-          .round(1).to_string(index=False))
+        pd_rows.append(dict(mode=mode, scenario=sc, box=box, dye=dye, mean_450_500=y[FIRST:LAST].mean(),
+                            plateau=a, tau_yr=tau))
+    pd.DataFrame(pd_rows).to_csv("figures/r2_steady_state_perdye.csv", index=False)
+    # draft SI figure: NA-basin composite, 10-yr running mean
+    na = comp[comp.box == "NA_basin"]
+    fig, axs = plt.subplots(1, 3, figsize=(12, 3.4), sharey=True)
+    for ax, m in zip(axs, ("cold", "merid", "zonal")):
+        for sc, g in na[na["mode"] == m].groupby("scenario"):
+            g = g.sort_values("year")
+            ax.plot(g.year, g.d18O.rolling(10, center=True).mean(), label=sc, color=SC_COLOR[sc])
+        ax.axvspan(FIRST, LAST, color="0.85", zorder=0)
+        ax.set_title(m); ax.set_xlabel("simulation year")
+    axs[0].set_ylabel("NA basin d18O anomaly from tagged dyes (permil)")
+    axs[0].invert_yaxis(); axs[0].legend(fontsize=8)
+    fig.tight_layout(); fig.savefig("figures/r2_steady_state_NA.pdf")
+    print("-> figures/r2_steady_state.csv, r2_steady_state_perdye.csv, r2_steady_state_NA.pdf (draft SI figure)")
 
 
 # ----------------------------------------------------------------------------- R2.M4d
@@ -98,6 +122,9 @@ def job_untagged():
     for f in files:
         ds = xr.open_dataset(f)
         mode, sc = ds.attrs["mode"], ds.attrs["scenario"]
+        if "dye09" not in ds or bool(np.isnan(ds["dye01"]).all()):
+            print(f"  skip {ds.attrs['exp']} ({mode} {sc}): no dye09 file or no years 450-500 on the server")
+            continue
         # flux-equivalent fields: dye * F / (inventory per year); the common factor of dye00 cancels in the ratios
         inv = INVENTORY.get(ds.attrs["exp"]) or INVENTORY["xpraj"]
         if ds.attrs["exp"] not in INVENTORY:
