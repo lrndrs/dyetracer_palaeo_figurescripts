@@ -1,0 +1,180 @@
+"""Reviewer-2: turn the server outputs of r2_server_extract.py into numbers, tables and draft SI figures.
+
+Run from the repo root (dyetracer env) after copying the server files to data/intermediates/r2/:
+  python scripts/r2_postprocess.py steady     R2.M2b/M2c from r2_b1_dye_timeseries.csv
+  python scripts/r2_postprocess.py untagged   R2.M4d from r2_maps_surface_*.nc (dye09 = total dye)
+  python scripts/r2_postprocess.py depth      R2.M4e from r2_b2_dye_depth_sites.csv
+  python scripts/r2_postprocess.py budget     R2.O8 from r2_b2_dye_vertical_budget.csv
+  python scripts/r2_postprocess.py velocity   R2.O8 from r2_b3_surface_velocity_17.8k.nc
+Outputs: figures/r2_*.csv and figures/r2_*.pdf (draft SI material).
+"""
+import glob
+import os
+import sys
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
+import numpy as np  # noqa: E402
+import pandas as pd  # noqa: E402
+import xarray as xr  # noqa: E402
+
+R2 = os.environ.get("R2_DIR", "data/intermediates/r2")
+REGION_TABLE = "data/intermediates/regionalmeltdischarge_withd18O_nowaterfix.pkl"
+DISCHARGE = "data/inputs/discharge_ts.csv"
+SCEN = {"17.8k": ("17.8ka", -17800), "18.2k": ("18.2 ka", -18200),
+        "19.4k": ("19.4 ka", -19400), "20.7k": ("20.7 ka", -20700)}
+DYES = [f"dye{i:02d}" for i in range(9)]  # row order of REGION_TABLE = DYE_TABLE order
+FIRST, LAST = 450, 500
+
+
+def fluxes():
+    """Regional flux (Sv) per scenario and dye, total GLAC-1D flux (Sv) per scenario."""
+    g = pd.read_pickle(REGION_TABLE)
+    ts = pd.read_csv(DISCHARGE)
+    reg, tot = {}, {}
+    for sc, (col, t) in SCEN.items():
+        reg[sc] = dict(zip(DYES, g[f"Region Melt {col} (Sv)"].values))
+        tot[sc] = float(ts.iloc[(ts.t - t).abs().argmin()]["tot"])
+    return reg, tot
+
+
+# ----------------------------------------------------------------------------- R2.M2b / M2c
+def plateau_fit(y):
+    """Fit y(t) = A (1 - exp(-t/tau)); return A, tau (None if the fit fails)."""
+    from scipy.optimize import curve_fit
+    t = np.arange(1, len(y) + 1, dtype=float)
+    try:
+        p, _ = curve_fit(lambda t, a, tau: a * (1 - np.exp(-t / tau)), t, y,
+                         p0=(max(y[-50:].mean(), 1e-12), 150.0), bounds=([0, 1], [np.inf, 1e5]), maxfev=20000)
+        return p
+    except Exception:
+        return None, None
+
+
+def job_steady():
+    df = pd.read_csv(os.path.join(R2, "r2_b1_dye_timeseries.csv"))
+    df = df[df.dye.isin(DYES)]
+    rows = []
+    for (mode, sc, box, dye), g in df.groupby(["mode", "scenario", "box", "dye"]):
+        y = g.sort_values("year").value.values
+        if len(y) < LAST:
+            continue
+        m_end = y[FIRST:LAST].mean()
+        m_prev = y[FIRST - 100:LAST - 100].mean()
+        a, tau = plateau_fit(y)
+        rows.append(dict(mode=mode, scenario=sc, box=box, dye=dye, mean_450_500=m_end,
+                         change_last100yr_pct=100 * (m_end - m_prev) / m_end if m_end else np.nan,
+                         plateau=a, tau_yr=tau,
+                         missing_vs_plateau_pct=100 * (a - m_end) / a if a else np.nan))
+    out = pd.DataFrame(rows)
+    out.to_csv("figures/r2_steady_state.csv", index=False)
+    na = out[out.box == "NA_basin"]
+    print("NA basin, per mode: median / max change over the last 100 yr (%), median tau (yr), "
+          "median missing vs plateau (%)")
+    print(na.groupby("mode").agg(change_med=("change_last100yr_pct", "median"),
+                                 change_max=("change_last100yr_pct", "max"),
+                                 tau_med=("tau_yr", "median"),
+                                 missing_med=("missing_vs_plateau_pct", "median")).round(1).to_string())
+    print("\nslowest dyes (NA basin, change over the last 100 yr > 5 %):")
+    print(na[na.change_last100yr_pct > 5][["mode", "scenario", "dye", "change_last100yr_pct", "tau_yr"]]
+          .round(1).to_string(index=False))
+
+
+# ----------------------------------------------------------------------------- R2.M4d
+def job_untagged():
+    reg, tot = fluxes()
+    files = sorted(glob.glob(os.path.join(R2, "r2_maps_surface_*.nc")))
+    if not files:
+        sys.exit(f"no r2_maps_surface_*.nc in {R2}")
+    rows, per_mode = [], {}
+    for f in files:
+        ds = xr.open_dataset(f)
+        mode, sc = ds.attrs["mode"], ds.attrs["scenario"]
+        # dye09 = total dye, normalised like the regional dyes (1 ndi/yr) -> weight regions by flux share
+        tagged = sum(ds[d] * reg[sc][d] / tot[sc] for d in DYES)
+        untag = ds["dye09"] - tagged
+        frac = untag / ds["dye09"]
+        lat = ds[[c for c in ds.dims if "lat" in c][0]]
+        lon = ds[[c for c in ds.dims if "lon" in c][0]]
+        lon180 = ((lon + 180) % 360) - 180
+        box = (lat >= 20) & (lat <= 65) & (lon180 >= -80) & (lon180 <= 0)
+        w = np.cos(np.deg2rad(lat)) * box
+        rows.append(dict(mode=mode, scenario=sc, exp=ds.attrs["exp"],
+                         tagged_flux_share=sum(reg[sc].values()) / tot[sc],
+                         NA_untagged_share_of_total_dye=float(untag.weighted(w).sum() / ds["dye09"].weighted(w).sum()),
+                         global_min_untagged=float(untag.min())))
+        per_mode.setdefault(mode, []).append(frac)
+    out = pd.DataFrame(rows)
+    out.to_csv("figures/r2_untagged.csv", index=False)
+    print(out.round(3).to_string(index=False))
+    print("CHECK: negative untagged values (global_min_untagged << 0) would mean dye09 is not normalised as assumed.")
+    modes = [m for m in ("cold", "merid", "zonal") if m in per_mode]
+    fig, axs = plt.subplots(1, len(modes), figsize=(4.2 * len(modes), 3.6), squeeze=False)
+    for ax, m in zip(axs[0], modes):
+        fr = xr.concat(per_mode[m], "run").mean("run")
+        lat = fr[[c for c in fr.dims if "lat" in c][0]]
+        lon = fr[[c for c in fr.dims if "lon" in c][0]]
+        fr = fr.assign_coords({lon.name: ((lon + 180) % 360) - 180}).sortby(lon.name)
+        pc = ax.pcolormesh(fr[lon.name], lat, 100 * fr, vmin=0, vmax=100, cmap="viridis", shading="auto")
+        ax.set_xlim(-100, 40); ax.set_ylim(0, 85); ax.set_title(m)
+    fig.colorbar(pc, ax=axs[0].tolist(), label="untagged share of the total meltwater dye (%)")
+    fig.savefig("figures/r2_untagged_share.pdf")
+    print("-> figures/r2_untagged.csv, figures/r2_untagged_share.pdf (draft SI figure)")
+
+
+# ----------------------------------------------------------------------------- R2.M4e
+def job_depth():
+    from precompute_proxymag import build_lookup
+    _, lookup = build_lookup()
+    df = pd.read_csv(os.path.join(R2, "r2_b2_dye_depth_sites.csv"))
+    df = df[df.dye.isin(DYES)].copy()
+    df["d18O"] = [v * lookup[s][d] for v, s, d in zip(df.value, df.scenario, df.dye)]
+    tot = df.groupby(["mode", "scenario", "site", "depth_range"]).d18O.sum().unstack("depth_range")
+    tot["ratio_0-50"] = tot["0-50m"] / tot["0-10m"]
+    tot["ratio_0-100"] = tot["0-100m"] / tot["0-10m"]
+    tot.round(3).to_csv("figures/r2_depth_sites.csv")
+    print(tot.round(3).to_string())
+    print("\nratio to 0-10 m, range over sites and scenarios, per mode:")
+    print(tot.groupby("mode")[["ratio_0-50", "ratio_0-100"]].agg(["min", "max"]).round(2).to_string())
+
+
+# ----------------------------------------------------------------------------- R2.O8
+def job_budget():
+    df = pd.read_csv(os.path.join(R2, "r2_b2_dye_vertical_budget.csv"))
+    sel = df[df.dye == "dye01"]  # EIS_BayOfBiscay
+    print("EIS_BayOfBiscay (dye01), NA box: fraction of the dye inventory per depth range")
+    print(sel[["mode", "scenario", "frac_top_layer", "frac_to_100m", "frac_below_100m"]].round(3).to_string(index=False))
+    df.round(4).to_csv("figures/r2_dye_vertical_budget.csv", index=False)
+
+
+def job_velocity():
+    ds = xr.open_dataset(os.path.join(R2, "r2_b3_surface_velocity_17.8k.nc"))
+    la = [c for c in ds.dims if "lat" in c][0]
+    lo = [c for c in ds.dims if "lon" in c][0]
+    ds = ds.assign_coords({lo: ((ds[lo] + 180) % 360) - 180}).sortby(lo)
+    sp = {m: np.hypot(ds[f"u_{m}"], ds[f"v_{m}"]) for m in ("cold", "zonal")}
+    dsp = sp["cold"] - sp["zonal"]
+    fig, ax = plt.subplots(figsize=(6, 5))
+    lim = float(np.nanpercentile(np.abs(dsp), 98))
+    pc = ax.pcolormesh(ds[lo], ds[la], dsp, cmap="RdBu_r", vmin=-lim, vmax=lim, shading="auto")
+    s = (slice(None, None, 3), slice(None, None, 3))
+    ax.quiver(ds[lo][s[1]], ds[la][s[0]], ds.u_diff.values[s], ds.v_diff.values[s], scale_units="xy", angles="xy")
+    ax.set_xlim(-40, 15); ax.set_ylim(30, 75)
+    fig.colorbar(pc, label="surface speed, cold minus zonal (model units)")
+    ax.set_title("17.8k, years 450-500: cold minus zonal (arrows: velocity difference)")
+    fig.savefig("figures/r2_surface_velocity_17.8k.pdf")
+    box = dsp.sel({la: slice(36, 60)}).where((ds[lo] >= -15) & (ds[lo] <= 0))
+    print(f"eastern margin box (36-60N, 15W-0): mean speed difference {float(box.mean()):.4g}, "
+          f"cold {float(sp['cold'].sel({la: slice(36, 60)}).where((ds[lo] >= -15) & (ds[lo] <= 0)).mean()):.4g}, "
+          f"zonal {float(sp['zonal'].sel({la: slice(36, 60)}).where((ds[lo] >= -15) & (ds[lo] <= 0)).mean()):.4g}")
+    print("-> figures/r2_surface_velocity_17.8k.pdf (draft SI figure)")
+
+
+if __name__ == "__main__":
+    sys.path.insert(0, os.path.dirname(__file__))
+    jobs = {"steady": job_steady, "untagged": job_untagged, "depth": job_depth,
+            "budget": job_budget, "velocity": job_velocity}
+    if len(sys.argv) < 2 or sys.argv[1] not in jobs:
+        sys.exit(__doc__)
+    jobs[sys.argv[1]]()
