@@ -179,11 +179,34 @@ def job_depth():
 
 # ----------------------------------------------------------------------------- R2.O8
 def job_budget():
+    """SI table: share of each regional dye inventory (NA box) in the upper 100 m and in the top layer, per AMOC mode
+    (mean over the scenarios, min-max in brackets). Region names as in the paper (myconfig.DYES.DYE_TABLE)."""
+    from myconfig.DYES import DYE_TABLE
+    names = dict(zip(DYE_TABLE.dye, DYE_TABLE.region))
     df = pd.read_csv(os.path.join(R2, "r2_b2_dye_vertical_budget.csv"))
-    sel = df[df.dye == "dye01"]  # EIS_BayOfBiscay
-    print("EIS_BayOfBiscay (dye01), NA box: fraction of the dye inventory per depth range")
-    print(sel[["mode", "scenario", "frac_top_layer", "frac_to_100m", "frac_below_100m"]].round(3).to_string(index=False))
+    df = df[df.dye.isin(DYES)].dropna(subset=["frac_to_100m"])  # 18.2k merid has no years 450-500
     df.round(4).to_csv("figures/r2_dye_vertical_budget.csv", index=False)
+    g = df.groupby(["dye", "mode"])
+    stats = pd.DataFrame({"mean100": 100 * g.frac_to_100m.mean(), "min100": 100 * g.frac_to_100m.min(),
+                          "max100": 100 * g.frac_to_100m.max(), "top": 100 * g.frac_top_layer.mean(),
+                          "n": g.size()}).reset_index()
+    modes = ["cold", "zonal", "merid"]
+    cell = lambda r: f"{r.mean100:.1f} ({r.min100:.1f}--{r.max100:.1f})"
+    out = stats.assign(cell=stats.apply(cell, axis=1)).pivot(index="dye", columns="mode", values="cell")[modes]
+    top = stats.pivot(index="dye", columns="mode", values="top")[modes]
+    out.index = [names[d] for d in out.index]; top.index = out.index
+    out.to_csv("figures/r2_dye_vertical_budget_SI.csv")
+    print("share of the dye inventory in the NA box (20-65N, 80W-0) in the upper 100 m, %: mean (min-max) over scenarios")
+    print(out.to_string())
+    print("\ntop layer (0-10 m), mean, %"); print(top.round(2).to_string())
+    print("scenarios per mode:", stats.groupby("mode").n.max().to_dict())
+    with open("figures/r2_dye_vertical_budget_SI.tex", "w") as f:
+        f.write("\\begin{tabular}{@{}lccc@{}}\n\\toprule\n"
+                "Input region & \\textit{cold} & \\textit{zonal} & \\textit{meridional} \\\\ \\midrule\n")
+        for reg, r in out.iterrows():
+            f.write(reg.replace("_", "\\_") + " & " + " & ".join(r.values) + " \\\\\n")
+        f.write("\\bottomrule\n\\end{tabular}\n")
+    print("-> figures/r2_dye_vertical_budget_SI.csv / .tex (SI table)")
 
 
 def job_velocity():
@@ -193,14 +216,15 @@ def job_velocity():
     ds = ds.assign_coords({lo: ((ds[lo] + 180) % 360) - 180}).sortby(lo)
     sp = {m: np.hypot(ds[f"u_{m}"], ds[f"v_{m}"]) for m in ("cold", "zonal")}
     dsp = sp["cold"] - sp["zonal"]
-    fig, ax = plt.subplots(figsize=(6, 5))
+    fig, ax = plt.subplots(figsize=(7, 6), layout="constrained")
     lim = float(np.nanpercentile(np.abs(dsp), 98))
     pc = ax.pcolormesh(ds[lo], ds[la], dsp, cmap="RdBu_r", vmin=-lim, vmax=lim, shading="auto")
     s = (slice(None, None, 3), slice(None, None, 3))
     ax.quiver(ds[lo][s[1]], ds[la][s[0]], ds.u_diff.values[s], ds.v_diff.values[s], scale_units="xy", angles="xy")
     ax.set_xlim(-40, 15); ax.set_ylim(30, 75)
-    fig.colorbar(pc, label="surface speed, cold minus zonal (model units)")
-    ax.set_title("17.8k, years 450-500: cold minus zonal (arrows: velocity difference)")
+    fig.colorbar(pc, ax=ax, shrink=0.85, label="surface speed difference, cold minus zonal (cm s$^{-1}$)")
+    ax.set_title("17.8k, years 450-500: cold minus zonal\n(arrows: velocity difference)", fontsize=10)
+    ax.set_xlabel("longitude (°E)"); ax.set_ylabel("latitude (°N)"); ax.set_aspect(1.5)
     fig.savefig("figures/r2_surface_velocity_17.8k.pdf")
     box = dsp.sel({la: slice(36, 60)}).where((ds[lo] >= -15) & (ds[lo] <= 0))
     print(f"eastern margin box (36-60N, 15W-0): mean speed difference {float(box.mean()):.4g}, "
@@ -211,6 +235,7 @@ def job_velocity():
 
 if __name__ == "__main__":
     sys.path.insert(0, os.path.dirname(__file__))
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # repo root for myconfig
     jobs = {"steady": job_steady, "untagged": job_untagged, "depth": job_depth,
             "budget": job_budget, "velocity": job_velocity}
     if len(sys.argv) < 2 or sys.argv[1] not in jobs:
