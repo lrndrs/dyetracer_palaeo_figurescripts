@@ -12,6 +12,8 @@ Jobs (see claude-meltmodelrevision/tmp/R2_friday_runsheet.md):
   b2       3-D dye, years 450-500: depth-weighted means 0-10/0-50/0-100 m at the six marine
            sites, and the vertical split of the dye inventory in the NA box
            -> r2_b2_dye_depth_sites.csv, r2_b2_dye_vertical_budget.csv   (R2.M4e, R2.O8)
+  maps     surface 50-yr mean maps of all dyes incl. dye09 (total dye), one netCDF per run (~1.6 MB each)
+           -> r2_maps_surface_<mode>_<scen>_<exp>.nc      (R2.M4d untagged-forcing map, SI)
   b3       surface velocity, years 450-500, 17.8k cold (xpraj) and zonal (xprak):
            -> r2_b3_surface_velocity_17.8k.nc      (R2.O8)
 
@@ -205,6 +207,24 @@ def job_b2(out):
     print("->", out / "r2_b2_dye_depth_sites.csv", "and", out / "r2_b2_dye_vertical_budget.csv")
 
 
+def job_maps(out):
+    """Surface (top layer) 50-yr mean (years 450-500) of all dyes incl. dye09 (= total dye), one file per run.
+    For the untagged-forcing map (R2.M4d): dye09 minus the flux-weighted sum of dye00-dye08, computed locally."""
+    for mode, scen in EXPERIMENTS.items():
+        for sc, exp in scen.items():
+            ds = open_dyes(exp)
+            z = dim_like(ds[list(ds.data_vars)[0]], "depth", "lev", "z")
+            if z:
+                ds = ds.isel({z: 0})
+            ds, t = window(ds)
+            m = ds.mean(t).load()
+            m.attrs.update(mode=mode, scenario=sc, exp=exp, years=f"{FIRST_YEAR}-{LAST_YEAR} (index)",
+                           note="dye09 = total dye (Laura 2026-12-04)")
+            f = out / f"r2_maps_surface_{mode}_{sc}_{exp}.nc"
+            m.to_netcdf(f)
+            print("maps ->", f.name, flush=True)
+
+
 def job_b3(out, uvar, vvar, ufile, vfile):
     res = {}
     for mode, exp in (("cold", "xpraj"), ("zonal", "xprak")):
@@ -237,7 +257,7 @@ def job_b3(out, uvar, vvar, ufile, vfile):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("job", choices=["inspect", "b1", "b2", "b3"])
+    ap.add_argument("job", choices=["inspect", "b1", "b2", "b3", "maps"])
     ap.add_argument("--exp", default="xpraj")
     ap.add_argument("--out", default=".")
     ap.add_argument("--uvar"); ap.add_argument("--vvar")
@@ -251,6 +271,8 @@ def main():
         job_b1(out)
     elif a.job == "b2":
         job_b2(out)
+    elif a.job == "maps":
+        job_maps(out)
     else:
         job_b3(out, a.uvar, a.vvar, a.ufile or "{exp}.oceanuvelpf01.monthly.nc",
                a.vfile or "{exp}.oceanvvelpf01.monthly.nc")
